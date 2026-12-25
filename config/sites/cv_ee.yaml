@@ -26,3 +26,26 @@ listing:
       attr: href
       transform: url
       required: true
+    company:
+      css: 'a[data-testid^="vacancy-item-link-employer-"]'
+    location:
+      css: '[data-testid^="vacancy-item-location-"]'
+      regex: '^([^/]+?)\s*(?:/|$)'
+    work_mode:
+      css: '[data-testid^="vacancy-item-location-"]'
+      regex: '/\s*(.+)$'
+    published_raw:
+      css: '[data-testid^="vacancy-item-date-published-"]'
+      regex: '^(.*?)(?:\s*Tähtaeg:.*)?$'
+    expires_at:
+      css: '.vacancy-item__expiry'
+      regex: '(\d{2}\.\d{2}\.\d{4})'
+      transform: date_dmy
+    salary_min:
+      css: '[data-testid^="vacancy-item-salary-"] .salary-label'
+      regex: '(\d+)'
+      transform: int
+    salary_max:
+      css: '[data-testid^="vacancy-item-salary-"] .salary-label'
+      regex: '^€\s*(?:\d+\s*[–-]\s*)?(\d+)$'
+      transform: int
