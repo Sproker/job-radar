@@ -73,7 +73,7 @@ class JobStore:
     def recent_jobs(self, limit: int = 20) -> list[Job]:
         """The most recently added jobs, newest first."""
         rows = self._connection.execute(
-            "SELECT * FROM jobs ORDER BY first_seen_at DESC, rowid DESC LIMIT ?",
+            "SELECT * FROM jobs ORDER BY first_seen_at DESC, rowid ASC LIMIT ?",
             (limit,),
         )
         return [Job(**{column: row[column] for column in _JOB_COLUMNS}) for row in rows]

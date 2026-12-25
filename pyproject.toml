@@ -17,5 +17,8 @@ dependencies = [
     "tenacity>=8.2,<10",
 ]
 
+[project.scripts]
+job-radar = "job_radar.cli:main"
+
 [tool.hatch.build.targets.wheel]
 packages = ["src/job_radar"]
