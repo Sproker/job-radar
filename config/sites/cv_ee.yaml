@@ -34,7 +34,7 @@ listing:
     work_mode:
       css: '[data-testid^="vacancy-item-location-"]'
       regex: '/\s*(.+)$'
-    published_raw:
+    date_label:
       css: '[data-testid^="vacancy-item-date-published-"]'
       regex: '^(.*?)(?:\s*Tähtaeg:.*)?$'
     expires_at:

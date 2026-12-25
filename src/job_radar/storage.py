@@ -14,7 +14,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     company       TEXT,
     location      TEXT,
     work_mode     TEXT,
-    published_raw TEXT,
+    date_label TEXT,
     expires_at    TEXT,
     salary_min    INTEGER,
     salary_max    INTEGER,

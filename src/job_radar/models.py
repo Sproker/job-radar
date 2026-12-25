@@ -16,7 +16,7 @@ class Job(BaseModel):
     company: str | None = None
     location: str | None = None
     work_mode: str | None = None
-    published_raw: str | None = None
+    date_label: str | None = None
     expires_at: date | None = None
     salary_min: int | None = None
     salary_max: int | None = None
