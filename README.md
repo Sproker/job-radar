@@ -10,7 +10,7 @@ Requires Python 3.10 or newer.
 
 ```bash
 python -m venv .venv
-source .venv/bin/activate        # Windows: .venv\Scripts\activate
+source .venv/bin/activate
 pip install -e .
 ```
 
@@ -19,16 +19,18 @@ pip install -e .
 Run from the project root (the folder containing `config/`):
 
 ```bash
-job-radar scrape cv_ee                # scrape one site
+job-radar scrape cv_ee                # scrape one site, including detail pages
 job-radar scrape --all                # scrape every site in config/sites/
 job-radar scrape cv_ee --max-pages 1  # quick trial run
+job-radar scrape cv_ee --no-details   # search pages only
 job-radar show --limit 10             # print the newest stored jobs
+job-radar show --include-hidden       # also show expired / unavailable jobs
 ```
 
 `python -m job_radar ...` works the same way.
 
-Exit codes: `0` success, `1` a site failed to scrape, `2` bad usage or invalid
-configuration.
+Exit codes: `0` success, `1` a site failed to scrape (including too many failed
+detail pages in a row), `2` bad usage or invalid configuration.
 
 Data is written to `data/jobs.sqlite3`. HTML of pages that looked wrong is saved
 to `data/failures/`. Both are git-ignored.
@@ -36,11 +38,18 @@ to `data/failures/`. Both are git-ignored.
 ## How it works
 
 ```
-search page -> parse job cards -> skip jobs already stored -> store the new ones
+search page -> parse job cards -> store the new jobs
+
+detail page (for listed jobs without one) -> parse -> store
 ```
 
-Pages are fetched one at a time, with a delay and random jitter between requests,
-and the scraper stops at the first short or empty page.
+Pages are fetched one at a time, with a delay and random jitter between requests.
+Search results are requested newest first and pagination stops at the first
+short or empty page.
+
+The second stage fetches the detail page of every job that is still listed and
+has no detail record yet. That covers new jobs, jobs from earlier runs, and jobs
+whose detail fetch failed last time. Jobs that are no longer listed are skipped.
 
 | Module | Responsibility |
 |---|---|
@@ -57,7 +66,7 @@ and the scraper stops at the first short or empty page.
 
 `config/app.yaml` holds global settings (database path, log level, user agent).
 
-`config/sites/<name>.yaml` describes one site. Each job field is extracted by a
+`config/sites/<name>.yaml` describes one site. Each field is extracted by a
 small recipe: find an element with CSS, take its text or an attribute, optionally
 narrow it with a regex, optionally convert it.
 
@@ -71,11 +80,15 @@ salary_min:
   transform: int
 ```
 
-Transforms: `url` (make absolute), `int`, `date_dmy` (`dd.mm.yyyy`). Configuration
-is validated at startup, so typos, unknown fields and invalid regexes are reported
-immediately. YAML files must be saved as UTF-8.
+Options: `attr` (read an attribute instead of text), `regex`, `transform`
+(`url` makes a link absolute, `int`, `date_dmy` for `dd.mm.yyyy`), `required`,
+and `multiline` (keep paragraphs and list items, used for descriptions).
+Configuration is validated at startup, so typos, unknown fields and invalid
+regexes are reported immediately. YAML files must be saved as UTF-8.
 
 ## Stored data
+
+**Jobs** (from the search pages):
 
 | Field | Notes |
 |---|---|
@@ -87,11 +100,34 @@ immediately. YAML files must be saved as UTF-8.
 | `salary_min`, `salary_max` | "from X": min only. Range: both. Single amount: both equal. Nothing shown: both empty |
 | `first_seen_at`, `last_seen_at` | Our own UTC timestamps |
 
+**Job details** (from each job's own page):
+
+| Field | Notes |
+|---|---|
+| `status` | `ok`, or `unavailable` when the job's page is broken or gone |
+| `description` | The posting as text, with paragraphs and bullet lists kept |
+| `image_url` | The posting is a picture of text (not read; needs OCR) |
+| `iframe_url` | The posting is embedded from another recruiting system (not followed) |
+| `work_time` | e.g. "Täistööaeg" (full-time) |
+| `checked_at` | When the page was last checked |
+
+## Hidden jobs
+
+`show` hides jobs whose deadline has passed and jobs whose detail page is
+unavailable. They stay in the database; `--include-hidden` shows them.
+
+A job is marked unavailable only when the server answers 404, 410 or 500 for its
+page. Blocks (403, 429) and network errors never mark a job, because they say
+nothing about the posting. Unavailable jobs are rechecked after a day. If five
+detail pages fail in a row, the detail stage stops, assuming we are blocked or
+the layout changed.
+
 ## When a site changes its layout
 
-The scraper logs an error if page 1 has no job cards, and a warning for each card
-it had to skip. In both cases it saves the page to `data/failures/`. Open that file,
-find the new markup, and update the matching selector in `config/sites/<site>.yaml`.
+The scraper logs an error if search page 1 has no job cards, and a warning for
+each card or detail page it could not parse. It saves the page to
+`data/failures/` (one example per run for detail pages). Open that file, find the
+new markup, and update the matching selector in `config/sites/<site>.yaml`.
 No Python changes are needed.
 
 ## Design decisions
@@ -99,15 +135,18 @@ No Python changes are needed.
 - **Selectors in config, not code.** A layout change is a one-line YAML edit,
   and a site's behaviour can be reviewed without reading Python.
 - **Validation at the boundaries.** Pydantic checks both the configuration and
-  every parsed job, so bad data fails loudly where it enters.
+  every parsed record, so bad data fails loudly where it enters.
 - **SQLite with plain SQL.** One file, no server, enough for this data size.
   The primary key makes duplicates impossible.
 - **Sequential, polite fetching.** One request at a time with a delay and jitter.
-  Only temporary errors (429, 5xx, network) are retried. A 403 is never retried.
+  Only temporary errors (429, 502-504, network) are retried. A 403 or 500 is not.
 - **Small interfaces.** The pipeline depends on a `Fetcher` protocol, not on
   httpx, so a browser-based fetcher can be added later without touching it.
 - **Failures contained at the smallest unit.** A broken card is skipped, a broken
-  page is saved for inspection, and a broken site does not stop the others.
+  page is saved for inspection, a broken detail page is recorded, and a broken
+  site does not stop the others.
+- **Record everything, filter on display.** Expired and unavailable jobs are
+  stored and hidden by a query, so nothing is lost if the rules change.
 
 ## Project layout
 
