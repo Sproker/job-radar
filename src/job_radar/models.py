@@ -1,7 +1,7 @@
 from datetime import date
 from typing import Any
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict
 
 
 class Job(BaseModel):
@@ -23,11 +23,21 @@ class Job(BaseModel):
 
 
 class JobDetail(BaseModel):
-    """Data taken from a single job listing."""
+    """Content taken from a single job's own page.
+
+    A posting is text, a picture of text, or an embedded page, so normally only
+    one of the three content fields is filled.
+    """
 
     model_config = ConfigDict(extra="forbid", frozen=True)
 
     source: str
     source_id: str
     description: str | None = None
-    extra: dict[str, Any] = Field(default_factory=dict)
+    image_url: str | None = None
+    iframe_url: str | None = None
+    work_time: str | None = None
+
+    @property
+    def has_content(self) -> bool:
+        return any((self.description, self.image_url, self.iframe_url))

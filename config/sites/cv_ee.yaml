@@ -49,3 +49,19 @@ listing:
       css: '[data-testid^="vacancy-item-salary-"] .salary-label'
       regex: '^€\s*(?:\d+\s*[–-]\s*)?(\d+)$'
       transform: int
+
+detail:
+  fields:
+    description:
+      css: '[data-testid="vacancy-details"]'
+      multiline: true
+    image_url:
+      css: '[data-testid="vacancy-details-file-image"]'
+      attr: src
+      transform: url
+    iframe_url:
+      css: '[data-testid="vacancy-content-panel-details"] iframe'
+      attr: src
+      transform: url
+    work_time:
+      css: 'ul[data-testid="vacancy-highlights-work-times"]'

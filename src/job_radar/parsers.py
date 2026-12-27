@@ -1,6 +1,7 @@
 import re
 from dataclasses import dataclass
 from datetime import date, datetime
+from typing import Any
 from urllib.parse import urljoin
 
 from loguru import logger
@@ -8,7 +9,7 @@ from parsel import Selector
 from pydantic import ValidationError
 
 from job_radar.config import FieldSpec, SiteConfig
-from job_radar.models import Job
+from job_radar.models import Job, JobDetail
 
 FieldValue = str | int | date | None
 
@@ -48,13 +49,28 @@ def parse_listing(html: str, site: SiteConfig) -> ListingResult:
     return ListingResult(jobs=jobs, cards_found=len(cards))
 
 
+def parse_detail(html: str, site: SiteConfig, source_id: str) -> JobDetail:
+    """Parse a job's own page.
+
+    Raises ParseError if the page has no text, image or iframe content, which
+    usually means the layout changed or we were served a different page.
+    """
+    if site.detail is None:
+        raise ValueError(f"site {site.name!r} has no detail configuration")
+    values = _extract_fields(Selector(text=html), site.detail.fields, site.base_url)
+    detail = JobDetail(source=site.name, source_id=source_id, **values)
+    if not detail.has_content:
+        raise ParseError("no content found on the detail page")
+    return detail
+
+
 def extract_field(element: Selector, spec: FieldSpec, base_url: str) -> FieldValue:
     """Run one FieldSpec against an element; None if nothing usable is found."""
     target = _find_target(element, spec.css)
     if target is None:
         return None
 
-    value = target.attrib.get(spec.attr) if spec.attr else _element_text(target)
+    value = _read_value(target, spec)
     if value and spec.regex:
         value = _apply_regex(value.strip(), spec.regex)
     if not value:
@@ -91,6 +107,56 @@ def _element_text(element: Selector) -> str:
     # together, then collapse whitespace (\s also matches &nbsp;).
     text = " ".join(element.xpath(".//text()").getall())
     return re.sub(r"\s+", " ", text).strip()
+
+
+def _read_value(target: Selector, spec: FieldSpec) -> str | None:
+    if spec.attr:
+        return target.attrib.get(spec.attr)
+    if spec.multiline:
+        return _block_text(target)
+    return _element_text(target)
+
+
+# Block-level tags start and end a line; <br> is a hard line break.
+_BLOCK_TAGS = frozenset(
+    {"div", "p", "ul", "ol", "li", "h1", "h2", "h3", "h4", "h5", "h6", "table", "tr"}
+)
+_SKIPPED_TAGS = frozenset({"script", "style"})
+_SOFT_BREAK = "\x00"  # marks a block boundary; runs of them become one newline
+
+
+def _block_text(element: Selector) -> str:
+    """Text of an element with its line structure kept.
+
+    Block tags become line breaks, <br> a hard break (an empty <div><br></div>
+    gives a blank line) and list items become "- " lines.
+    """
+    parts: list[str] = []
+    _collect_text(element.root, parts)
+    text = re.sub(f"{_SOFT_BREAK}+", "\n", "".join(parts))
+    text = re.sub(r"[^\S\n]+", " ", text)  # collapse spaces and tabs, keep newlines
+    text = "\n".join(line.strip() for line in text.split("\n"))
+    return re.sub(r"\n{3,}", "\n\n", text).strip()
+
+
+def _collect_text(node: Any, parts: list[str]) -> None:  # node is an lxml element
+    tag = node.tag
+    if tag in _SKIPPED_TAGS:
+        return
+    if tag == "br":
+        parts.append("\n")
+        return
+    if tag in _BLOCK_TAGS:
+        parts.append(_SOFT_BREAK)
+    if tag == "li":
+        parts.append("- ")
+    parts.append(node.text or "")
+    for child in node:
+        if isinstance(child.tag, str):  # comments have a non-string tag
+            _collect_text(child, parts)
+        parts.append(child.tail or "")
+    if tag in _BLOCK_TAGS:
+        parts.append(_SOFT_BREAK)
 
 
 def _apply_regex(value: str, pattern: str) -> str | None:

@@ -12,11 +12,12 @@ from pydantic import (
     model_validator,
 )
 
-from job_radar.models import Job
+from job_radar.models import Job, JobDetail
 
 ModelT = TypeVar("ModelT", bound=BaseModel)
 
 _CONFIGURABLE_JOB_FIELDS = set(Job.model_fields) - {"source"}
+_CONFIGURABLE_DETAIL_FIELDS = set(JobDetail.model_fields) - {"source", "source_id"}   # new
 _REQUIRED_JOB_FIELDS = {"source_id", "title", "url"}
 
 
@@ -42,6 +43,7 @@ class FieldSpec(_StrictModel):
     regex: str | None = None
     transform: Literal["url", "int", "date_dmy"] | None = None
     required: bool = False
+    multiline: bool = False  # keep line breaks and list items
 
     @field_validator("regex")
     @classmethod
@@ -52,6 +54,12 @@ class FieldSpec(_StrictModel):
             except re.error as exc:
                 raise ValueError(f"invalid regex {value!r}: {exc}") from exc
         return value
+
+    @model_validator(mode="after")
+    def _multiline_is_for_text(self) -> "FieldSpec":
+        if self.multiline and self.attr:
+            raise ValueError("multiline applies to element text, not to an attribute")
+        return self
 
 
 class RequestConfig(_StrictModel):
@@ -92,9 +100,16 @@ class ListingConfig(_StrictModel):
 
 
 class DetailConfig(_StrictModel):
-    """How to read a single job's details."""
+    """How to read a single job's own page."""
 
     fields: dict[str, FieldSpec]
+
+    @model_validator(mode="after")
+    def _fields_match_detail_model(self) -> "DetailConfig":
+        unknown = set(self.fields) - _CONFIGURABLE_DETAIL_FIELDS
+        if unknown:
+            raise ValueError(f"unknown detail field(s): {sorted(unknown)}")
+        return self
 
 
 class SiteConfig(_StrictModel):
