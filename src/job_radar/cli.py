@@ -22,8 +22,10 @@ def main(argv: list[str] | None = None) -> int:
         _configure_logging(settings.log_level)
         if args.command == "scrape":
             site_names = _resolve_site_names(parser, args)
-            return _scrape(args.config_dir, settings, site_names, args.max_pages)
-        return _show(settings, args.limit)
+            return _scrape(
+                args.config_dir, settings, site_names, args.max_pages, not args.no_details
+            )
+        return _show(settings, args.limit, args.include_hidden)
     except ConfigError as exc:
         print(f"Configuration error: {exc}", file=sys.stderr)
         return 2
@@ -45,9 +47,17 @@ def _build_parser() -> argparse.ArgumentParser:
     scrape.add_argument(
         "--max-pages", type=_positive_int, help="fetch at most this many pages per site"
     )
+    scrape.add_argument(
+        "--no-details", action="store_true", help="only fetch search pages, not job detail pages"
+    )
 
     show = commands.add_parser("show", help="print the most recently added jobs")
     show.add_argument("--limit", type=_positive_int, default=20, help="how many jobs (default: 20)")
+    show.add_argument(
+        "--include-hidden",
+        action="store_true",
+        help="also show expired jobs and jobs whose page is unavailable",
+    )
     return parser
 
 
@@ -77,7 +87,11 @@ def _configure_logging(level: str) -> None:
 
 
 def _scrape(
-        config_dir: Path, settings: AppSettings, site_names: list[str], max_pages: int | None
+    config_dir: Path,
+    settings: AppSettings,
+    site_names: list[str],
+    max_pages: int | None,
+    fetch_details: bool,
 ) -> int:
     headers = {"User-Agent": settings.user_agent, "Accept-Language": settings.accept_language}
     failed_sites: list[str] = []
@@ -89,7 +103,11 @@ def _scrape(
             try:
                 site = load_site(config_dir, name)
                 with HttpFetcher(site.request, headers) as fetcher:
-                    scrape_site(site, fetcher, store, settings.failures_dir, max_pages)
+                    summary = scrape_site(
+                        site, fetcher, store, settings.failures_dir, max_pages, fetch_details
+                    )
+                if summary.details_aborted:
+                    failed_sites.append(name)
             except (ConfigError, FetchError) as exc:
                 logger.error("Scraping {} failed: {}", name, exc)
                 failed_sites.append(name)
@@ -100,9 +118,9 @@ def _scrape(
     return 0
 
 
-def _show(settings: AppSettings, limit: int) -> int:
+def _show(settings: AppSettings, limit: int, include_hidden: bool) -> int:
     with JobStore(settings.db_path) as store:
-        jobs = store.recent_jobs(limit)
+        jobs = store.recent_jobs(limit, include_hidden)
     if not jobs:
         print("No jobs stored yet. Run `job-radar scrape <site>` first.")
         return 0
