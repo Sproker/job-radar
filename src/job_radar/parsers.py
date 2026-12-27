@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from job_radar.config import FieldSpec, SiteConfig
 from job_radar.models import Job, JobDetail
 
-FieldValue = str | int | date | None
+FieldValue = str | float | date | None
 
 
 class ParseError(Exception):
@@ -172,8 +172,8 @@ def _apply_transform(value: str, transform: str, base_url: str) -> FieldValue:
         match transform:
             case "url":
                 return urljoin(base_url, value)
-            case "int":
-                return int(re.sub(r"\D", "", value))
+            case "number":
+                return float(re.sub(r"\s", "", value).replace(",", "."))
             case "date_dmy":
                 return datetime.strptime(value, "%d.%m.%Y").date()
     except ValueError:

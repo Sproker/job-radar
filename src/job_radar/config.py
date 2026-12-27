@@ -41,7 +41,7 @@ class FieldSpec(_StrictModel):
     css: str
     attr: str | None = None
     regex: str | None = None
-    transform: Literal["url", "int", "date_dmy"] | None = None
+    transform: Literal["url", "number", "date_dmy"] | None = None
     required: bool = False
     multiline: bool = False  # keep line breaks and list items
 

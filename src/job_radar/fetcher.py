@@ -14,7 +14,7 @@ from tenacity import (
 
 from job_radar.config import RequestConfig
 
-RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
+RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
 
 
 class FetchError(Exception):
@@ -59,8 +59,8 @@ class HttpFetcher:
         )
         try:
             return retrying(self._request_once, url)
-        except httpx.TransportError as exc:
-            raise FetchError(f"network error for {url}: {exc}") from exc
+        except (httpx.RequestError, httpx.InvalidURL) as exc:
+            raise FetchError(f"request failed for {url}: {exc}") from exc
 
     def close(self) -> None:
         self._client.close()

@@ -43,12 +43,15 @@ listing:
       transform: date_dmy
     salary_min:
       css: '[data-testid^="vacancy-item-salary-"] .salary-label'
-      regex: '(\d+)'
-      transform: int
+      regex: '((?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d{1,2})?)'
+      transform: number
     salary_max:
       css: '[data-testid^="vacancy-item-salary-"] .salary-label'
-      regex: '^€\s*(?:\d+\s*[–-]\s*)?(\d+)$'
-      transform: int
+      regex: '^€\s*(?:(?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d{1,2})?\s*[–-]\s*)?((?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d{1,2})?)(?:\s*/\s*\w+)?$'
+      transform: number
+    salary_period:
+      css: '[data-testid^="vacancy-item-salary-"] .salary-label'
+      regex: '/\s*(\w+)$'
 
 detail:
   fields:

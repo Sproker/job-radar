@@ -14,7 +14,8 @@ from job_radar.storage import JobStore
 
 # Statuses that mean the posting's own page is broken or gone. 403 and 429 are
 # deliberately absent: they mean WE are blocked, which says nothing about the posting.
-UNAVAILABLE_STATUS_CODES = frozenset({404, 410, 500})
+REMOVED_STATUS_CODES = frozenset({404, 410})
+UNAVAILABLE_STATUS_CODES = REMOVED_STATUS_CODES | {500}
 RECHECK_UNAVAILABLE_AFTER = timedelta(days=1)
 MAX_CONSECUTIVE_FAILURES = 5  # then we assume we are blocked or the layout changed
 
@@ -32,6 +33,7 @@ class ScrapeSummary:
     details_unavailable: int = 0
     details_failed: int = 0
     details_aborted: bool = False
+    listing_broken: bool = False
 
 
 def scrape_site(
@@ -75,7 +77,7 @@ def _scrape_listing(
         max_pages: int | None,
         summary: ScrapeSummary,
 ) -> list[Job]:
-    """Store the new jobs from the search pages; return every job listed, in site order."""
+    """Store the jobs from the search pages; return every job listed, in site order."""
     config = site.listing
     page_limit = config.max_pages if max_pages is None else min(max_pages, config.max_pages)
     known_ids = store.known_ids(site.name)
@@ -95,14 +97,18 @@ def _scrape_listing(
             if page_number == 1:
                 logger.error("{} page 1 has no job cards: layout changed or blocked?", site.name)
                 save_failure_page(failures_dir, site.name, "page1-no-cards", html)
+                summary.listing_broken = True
             break
         if result.cards_skipped:
             save_failure_page(failures_dir, site.name, f"page{page_number}-skipped-cards", html)
 
+        if not result.jobs:
+            summary.listing_broken = True  # cards exist, but none could be parsed
+
         # A job can appear twice if results shift between requests.
         unique_jobs = list({job.source_id: job for job in result.jobs}.values())
         summary.jobs_parsed += len(unique_jobs)
-        summary.jobs_new += _save_jobs(site.name, unique_jobs, store, known_ids)
+        summary.jobs_new += _save_jobs(unique_jobs, store, known_ids)
         for job in unique_jobs:
             listed_jobs.setdefault(job.source_id, job)
 
@@ -141,7 +147,9 @@ def _scrape_details(
             html = fetcher.get(job.url)
             detail = parse_detail(html, site, job.source_id)
         except FetchError as exc:
-            consecutive_failures += 1
+            # A removed posting says nothing about whether the scraper works.
+            if exc.status_code not in REMOVED_STATUS_CODES:
+                consecutive_failures += 1
             if exc.status_code in UNAVAILABLE_STATUS_CODES:
                 logger.warning("Job {} is unavailable: {}", job.source_id, exc)
                 store.mark_unavailable(site.name, job.source_id)
@@ -175,12 +183,10 @@ def _page_url(config: ListingConfig, page_number: int) -> str:
     return config.url_template.format(limit=config.page_size, offset=offset)
 
 
-def _save_jobs(source: str, jobs: list[Job], store: JobStore, known_ids: set[str]) -> int:
-    """Store the new jobs, mark the known ones as seen, and return how many were new."""
+def _save_jobs(jobs: list[Job], store: JobStore, known_ids: set[str]) -> int:
+    """Insert new jobs, refresh known ones, and return how many were new."""
     new_jobs = [job for job in jobs if job.source_id not in known_ids]
-    seen_ids = [job.source_id for job in jobs if job.source_id in known_ids]
 
-    store.add_jobs(new_jobs)
-    store.mark_seen(source, seen_ids)
+    store.upsert_jobs(jobs)
     known_ids.update(job.source_id for job in new_jobs)
     return len(new_jobs)

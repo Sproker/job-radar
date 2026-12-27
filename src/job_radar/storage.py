@@ -18,6 +18,7 @@ CREATE TABLE IF NOT EXISTS jobs (
     expires_at    TEXT,
     salary_min    INTEGER,
     salary_max    INTEGER,
+    salary_period TEXT,
     first_seen_at TEXT NOT NULL,
     last_seen_at  TEXT NOT NULL,
     PRIMARY KEY (source, source_id)
@@ -45,6 +46,15 @@ _INSERT_JOB_SQL = (
     f"INSERT INTO jobs ({', '.join(_JOB_COLUMNS)}, first_seen_at, last_seen_at) "
     f"VALUES ({', '.join(':' + column for column in _JOB_COLUMNS)}, :now, :now)"
 )
+# A known job is refreshed from the listing; first_seen_at is kept.
+_UPSERT_JOB_SQL = (
+    f"{_INSERT_JOB_SQL} ON CONFLICT (source, source_id) DO UPDATE SET "
+    + ", ".join(
+        f"{column} = excluded.{column}"
+        for column in (*_JOB_COLUMNS, "last_seen_at")
+        if column not in ("source", "source_id")
+    )
+)
 
 # A job's detail page was either read ("ok") or is broken or gone ("unavailable").
 _STATUS_OK = "ok"
@@ -69,6 +79,14 @@ class JobStore:
         self._connection.row_factory = sqlite3.Row
         self._connection.execute("PRAGMA foreign_keys = ON")
         self._connection.executescript(_SCHEMA)
+        self._add_missing_columns()
+
+    def _add_missing_columns(self) -> None:
+        """Upgrade databases created before salary_period existed."""
+        columns = {row["name"] for row in self._connection.execute("PRAGMA table_info(jobs)")}
+        if "salary_period" not in columns:
+            with self._connection:
+                self._connection.execute("ALTER TABLE jobs ADD COLUMN salary_period TEXT")
 
     def known_ids(self, source: str) -> set[str]:
         """Ids already stored for a source, used to skip jobs we have seen."""
@@ -77,21 +95,12 @@ class JobStore:
         )
         return {row["source_id"] for row in rows}
 
-    def add_jobs(self, jobs: Iterable[Job]) -> None:
-        """Insert new jobs in one transaction: all of them, or none."""
+    def upsert_jobs(self, jobs: Iterable[Job]) -> None:
+        """Insert new jobs and update known ones, in one transaction."""
         now = _utc_now()
         rows = [{**job.model_dump(mode="json"), "now": now} for job in jobs]
         with self._connection:
-            self._connection.executemany(_INSERT_JOB_SQL, rows)
-
-    def mark_seen(self, source: str, source_ids: Iterable[str]) -> None:
-        """Record that already-known jobs are still listed."""
-        now = _utc_now()
-        with self._connection:
-            self._connection.executemany(
-                "UPDATE jobs SET last_seen_at = ? WHERE source = ? AND source_id = ?",
-                [(now, source, source_id) for source_id in source_ids],
-            )
+            self._connection.executemany(_UPSERT_JOB_SQL, rows)
 
     def save_detail(self, detail: JobDetail) -> None:
         """Store a job's parsed detail page (replacing any earlier check)."""

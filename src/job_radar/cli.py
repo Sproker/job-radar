@@ -103,7 +103,7 @@ def _scrape(
                     summary = scrape_site(
                         site, fetcher, store, settings.failures_dir, max_pages, fetch_details
                     )
-                if summary.details_aborted:
+                if summary.details_aborted or summary.listing_broken:
                     failed_sites.append(name)
             except (ConfigError, FetchError) as exc:
                 logger.error("Scraping {} failed: {}", name, exc)
@@ -136,8 +136,9 @@ def _format_job(job: Job) -> str:
 def _format_salary(job: Job) -> str:
     if job.salary_min is None:
         return "-"
+    unit = f"EUR/{job.salary_period}" if job.salary_period else "EUR"
     if job.salary_max is None:
-        return f"from {job.salary_min} EUR"
+        return f"from {job.salary_min:g} {unit}"
     if job.salary_max == job.salary_min:
-        return f"{job.salary_min} EUR"
-    return f"{job.salary_min}-{job.salary_max} EUR"
+        return f"{job.salary_min:g} {unit}"
+    return f"{job.salary_min:g}-{job.salary_max:g} {unit}"

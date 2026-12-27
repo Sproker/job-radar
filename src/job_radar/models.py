@@ -1,5 +1,4 @@
 from datetime import date
-from typing import Any
 
 from pydantic import BaseModel, ConfigDict
 
@@ -18,8 +17,9 @@ class Job(BaseModel):
     work_mode: str | None = None
     date_label: str | None = None
     expires_at: date | None = None
-    salary_min: int | None = None
-    salary_max: int | None = None
+    salary_min: float | None = None
+    salary_max: float | None = None
+    salary_period: str | None = None
 
 
 class JobDetail(BaseModel):
