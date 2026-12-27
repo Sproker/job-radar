@@ -4,6 +4,8 @@ from pathlib import Path
 
 from loguru import logger
 
+from job_radar.logging_setup import configure_logging
+
 from job_radar.config import AppSettings, ConfigError, list_sites, load_app_settings, load_site
 from job_radar.fetcher import FetchError, HttpFetcher
 from job_radar.models import Job
@@ -19,7 +21,7 @@ def main(argv: list[str] | None = None) -> int:
     args = parser.parse_args(argv)
     try:
         settings = load_app_settings(args.config_dir)
-        _configure_logging(settings.log_level)
+        configure_logging(settings.log_level)
         if args.command == "scrape":
             site_names = _resolve_site_names(parser, args)
             return _scrape(
@@ -79,11 +81,6 @@ def _resolve_site_names(parser: argparse.ArgumentParser, args: argparse.Namespac
     if args.site not in available:
         parser.error(f"unknown site {args.site!r}; available: {', '.join(available) or 'none'}")
     return [args.site]
-
-
-def _configure_logging(level: str) -> None:
-    logger.remove()  # drop loguru's default DEBUG handler
-    logger.add(sys.stderr, level=level)
 
 
 def _scrape(
