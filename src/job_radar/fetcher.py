@@ -14,7 +14,7 @@ from tenacity import (
 
 from job_radar.config import RequestConfig
 
-RETRYABLE_STATUS_CODES = frozenset({429, 500, 502, 503, 504})
+RETRYABLE_STATUS_CODES = frozenset({429, 502, 503, 504})
 
 
 class FetchError(Exception):
