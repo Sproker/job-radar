@@ -3,7 +3,7 @@ import sys
 from loguru import logger
 
 _CONSOLE_FORMAT = (
-    "<green>{time:HH:mm:ss}</green> | <level>{level: <8}</level> | <level>{message}</level>"
+    "<green>{time:HH:mm:ss}</green> | <level>{level}</level> | <level>{message}</level>"
 )
 
 
