@@ -29,8 +29,9 @@ job-radar show --include-hidden       # also show expired / unavailable jobs
 
 `python -m job_radar ...` works the same way.
 
-Exit codes: `0` success, `1` a site failed to scrape (including too many failed
-detail pages in a row), `2` bad usage or invalid configuration.
+Exit codes: `0` success, `1` a site failed to scrape (a search page could not be
+fetched, page 1 had no job cards, a page had cards but none could be parsed, or
+too many detail pages failed in a row), `2` bad usage or invalid configuration.
 
 Data is written to `data/jobs.sqlite3`. HTML of pages that looked wrong is saved
 to `data/failures/`. Both are git-ignored.
@@ -38,7 +39,7 @@ to `data/failures/`. Both are git-ignored.
 ## How it works
 
 ```
-search page -> parse job cards -> store the new jobs
+search page -> parse job cards -> store new jobs, update known ones
 
 detail page (for listed jobs without one) -> parse -> store
 ```
@@ -46,6 +47,10 @@ detail page (for listed jobs without one) -> parse -> store
 Pages are fetched one at a time, with a delay and random jitter between requests.
 Search results are requested newest first and pagination stops at the first
 short or empty page.
+
+A job that is already stored is updated with the latest values from the search
+page, so changed deadlines and salaries are picked up. `first_seen_at` is kept.
+Detail pages that were read successfully are not fetched again.
 
 The second stage fetches the detail page of every job that is still listed and
 has no detail record yet. That covers new jobs, jobs from earlier runs, and jobs
@@ -76,12 +81,13 @@ title:
   required: true            # a card without a title is skipped and logged
 salary_min:
   css: '[data-testid^="vacancy-item-salary-"] .salary-label'
-  regex: '(\d+)'            # first number in the text
-  transform: int
+  regex: '((?:\d{1,3}(?:\s\d{3})+|\d+)(?:[.,]\d{1,2})?)'  # first amount, e.g. "2 500" or "7,92"
+  transform: number
 ```
 
 Options: `attr` (read an attribute instead of text), `regex`, `transform`
-(`url` makes a link absolute, `int`, `date_dmy` for `dd.mm.yyyy`), `required`,
+(`url` makes a link absolute, `number` reads amounts such as `2 500` or
+`7,92`, `date_dmy` for `dd.mm.yyyy`), `required`,
 and `multiline` (keep paragraphs and list items, used for descriptions).
 Configuration is validated at startup, so typos, unknown fields and invalid
 regexes are reported immediately. YAML files must be saved as UTF-8.
@@ -97,8 +103,12 @@ regexes are reported immediately. YAML files must be saved as UTF-8.
 | `location`, `work_mode` | City, and e.g. "Kaugtöö" (remote) when shown |
 | `date_label` | Exactly as shown, e.g. "Uuendatud 2 päeva eest". Not parsed, because the sites use relative dates |
 | `expires_at` | Application deadline |
-| `salary_min`, `salary_max` | "from X": min only. Range: both. Single amount: both equal. Nothing shown: both empty |
+| `salary_min`, `salary_max` | "from X": min only. Range: both. Single amount: both equal. Nothing shown: both empty. Decimals are kept |
+| `salary_period` | The unit shown after the amount, e.g. "tunnis" (per hour). Empty when none is shown |
 | `first_seen_at`, `last_seen_at` | Our own UTC timestamps |
+
+A database created before `salary_period` existed gets the column automatically
+on the next run.
 
 **Job details** (from each job's own page):
 
@@ -117,15 +127,17 @@ regexes are reported immediately. YAML files must be saved as UTF-8.
 unavailable. They stay in the database; `--include-hidden` shows them.
 
 A job is marked unavailable only when the server answers 404, 410 or 500 for its
-page. Blocks (403, 429) and network errors never mark a job, because they say
-nothing about the posting. Unavailable jobs are rechecked after a day. If five
-detail pages fail in a row, the detail stage stops, assuming we are blocked or
-the layout changed.
+page (a 500 is retried first). Blocks (403, 429) and network errors never mark a
+job, because they say nothing about the posting. Unavailable jobs are rechecked
+after a day. If five detail pages fail in a row, the detail stage stops, assuming
+we are blocked or the layout changed. Removed postings (404, 410) do not count
+toward that limit.
 
 ## When a site changes its layout
 
 The scraper logs an error if search page 1 has no job cards, and a warning for
-each card or detail page it could not parse. It saves the page to
+each card or detail page it could not parse. It exits with code `1` if page 1 has
+no cards or a page has cards but none can be parsed. It saves the page to
 `data/failures/` (one example per run for detail pages). Open that file, find the
 new markup, and update the matching selector in `config/sites/<site>.yaml`.
 No Python changes are needed.
@@ -139,7 +151,8 @@ No Python changes are needed.
 - **SQLite with plain SQL.** One file, no server, enough for this data size.
   The primary key makes duplicates impossible.
 - **Sequential, polite fetching.** One request at a time with a delay and jitter.
-  Only temporary errors (429, 502-504, network) are retried. A 403 or 500 is not.
+  Network errors and the statuses 429, 500 and 502-504 are retried. A 403 is
+  not.
 - **Small interfaces.** The pipeline depends on a `Fetcher` protocol, not on
   httpx, so a browser-based fetcher can be added later without touching it.
 - **Failures contained at the smallest unit.** A broken card is skipped, a broken
@@ -163,6 +176,7 @@ job-radar/
     ├── config.py
     ├── failures.py
     ├── fetcher.py
+    ├── logging_setup.py
     ├── models.py
     ├── parsers.py
     ├── pipeline.py
