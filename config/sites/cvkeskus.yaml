@@ -1,0 +1,65 @@
+name: cvkeskus
+base_url: https://www.cvkeskus.ee
+
+request:
+  delay_seconds: 0.5
+  jitter_seconds: 0.5
+  timeout_seconds: 20
+  retries: 3
+
+listing:
+  url_template: "https://www.cvkeskus.ee/toopakkumised?op=search&search%5Bjob_salary%5D=3&ga_track=homepage&search_form=9010fdfb24776d61&search%5Bcategories%5D%5B%5D=8&search%5Bkeyword%5D=&dir=1&sort=activation_date&start={offset}&limit={limit}"
+  page_size: 25
+  item_css: 'article[data-component="jobad"]'
+  fields:
+    source_id:
+      css: "."
+      attr: data-component-jobid
+      required: true
+    title:
+      css: "h2.jobad-title"
+      required: true
+    url:
+      css: "a.jobad-url"
+      attr: href
+      transform: url
+      required: true
+    company:
+      css: "span.job-company"
+    location:
+      css: "span.location"
+      regex: '^(?!Kodukontor$)(.+)$'
+    work_mode:
+      css: "div.justify-end.items-center"
+      regex: '(?i)(hübriid|kodukontor|kaugtöö)'
+    date_label:
+      css: 'div[class*="items-center"] > span'
+    salary_min:
+      css: ".salary-block"
+      attr: data-salary-from
+      regex: '^(?!0$).+'
+      transform: number
+    salary_max:
+      css: ".salary-block"
+      attr: data-salary-to
+      regex: '^(?!0$).+'
+      transform: number
+    salary_period:
+      css: ".salary-block"
+      regex: "/(\\w+)"
+
+detail:
+  fields:
+    description:
+      css: ".job-offer"
+      multiline: true
+    work_time:
+      css: 'aside div:contains("Töö tüüp") + div.font-semibold'
+    image_url:
+      css: "main img"
+      attr: src
+      transform: url
+    iframe_url:
+      css: "iframe#htmlContentIframe"
+      attr: src
+      transform: url
